@@ -10,7 +10,8 @@ namespace ids
     inline const juce::String run       = "run";
     inline const juce::String hostSync  = "hostsync";
     inline const juce::String tempo     = "tempo";
-    inline const juce::String rate      = "rate";
+    // per-lane clock rates (lane 0 = A, 1 = B, 2 = C)
+    inline juce::String rate (int lane) { return juce::String::charToString ((juce::juce_wchar) ('a' + lane)) + "_rate"; }
     inline const juce::String mode      = "mode";
     inline const juce::String direction = "direction";
     inline const juce::String lastStep  = "laststep";
@@ -48,14 +49,19 @@ namespace ids
 
 inline const juce::StringArray& rateNames()
 {
-    static const juce::StringArray n { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" };
+    // slowest to fastest; D = dotted, T = triplet
+    static const juce::StringArray n { "1/1", "1/2", "1/4D", "1/2T", "1/4", "1/8D", "1/4T",
+                                       "1/8", "1/16D", "1/8T", "1/16", "1/16T", "1/32" };
     return n;
 }
 
+constexpr int kDefaultRate = 10; // 1/16
+
 inline double rateBeats (int idx)
 {
-    static const double b[] { 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125 };
-    return b[juce::jlimit (0, 5, idx)];
+    static const double b[] { 4.0, 2.0, 1.5, 4.0 / 3.0, 1.0, 0.75, 2.0 / 3.0,
+                              0.5, 0.375, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125 };
+    return b[juce::jlimit (0, 12, idx)];
 }
 
 inline const juce::StringArray& modeNames()
@@ -142,7 +148,9 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { ids::tempo, 1 }, "Tempo",
                     NormalisableRange<float> (30.0f, 300.0f, 0.1f, 0.6f), 120.0f,
                     AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String (v, 1) + " BPM"; })));
-    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ids::rate, 1 }, "Rate", rateNames(), 3));
+    for (int lane = 0; lane < kNumLanes; ++lane)
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ids::rate (lane), 1 },
+                        String::charToString ((juce_wchar) ('A' + lane)) + " Rate", rateNames(), kDefaultRate));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ids::mode, 1 }, "Mode", modeNames(), 0));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ids::direction, 1 }, "Direction", directionNames(), 0));
     layout.add (std::make_unique<AudioParameterInt> (ParameterID { ids::lastStep, 1 }, "Last Step", 1, kNumSteps, kNumSteps));

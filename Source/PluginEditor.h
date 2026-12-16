@@ -79,6 +79,8 @@ private:
     sq10::BarButton* clockLight = nullptr;
     sq10::BarButton* gateLight = nullptr;
     juce::Component* laneTags[sq10::kNumLanes] {};
+    juce::Component* rateTags[sq10::kNumLanes] {};
+    std::vector<juce::Component*> laneBRate;
 
     // drag state
     enum class Drag { none, newFromStep, moveStepEnd, newFromReset, moveResetEnd };

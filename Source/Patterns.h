@@ -16,6 +16,7 @@ struct Pattern
     float b[kNumSteps];
     float c[kNumSteps];
     int sw[kNumSteps];         // 0 = ON, 1 = REST, 2 = SKIP
+    int rates[kNumLanes] { kDefaultRate, kDefaultRate, kDefaultRate };   // rateNames() indices
 };
 
 inline const std::vector<Pattern>& factoryPatterns()
@@ -68,6 +69,21 @@ inline const std::vector<Pattern>& factoryPatterns()
           { .5f,.416f,.5f,.583f,.792f,.5f,.5f,.5f,.5f,.5f,.5f,.5f },
           { .1f,.3f,.5f,.7f,.9f,.5f,.5f,.5f,.5f,.5f,.5f,.5f },
           { 0,0,0,0,0,0,0,0,0,0,0,0 } },
+
+        // independent lane clocks: pitch on 1/16, cutoff on 1/8T, resonance on 1/16D
+        { "poly drift", 36, 2, 2, 12, 0,
+          { 0,12,7,0,15,12,0,10,7,0,19,12 },
+          { .15f,.3f,.45f,.6f,.75f,.9f,.75f,.6f,.45f,.3f,.15f,.05f },
+          { .1f,.7f,.2f,.6f,.3f,.5f,.4f,.4f,.5f,.3f,.6f,.2f },
+          { 0,0,0,0,0,0,0,0,0,0,0,0 },
+          { 10, 9, 8 } },
+
+        { "triplet pulse", 43, 2, 6, 12, 0,
+          { 0,4,7,12,7,4,0,9,12,16,12,9 },
+          { .9f,.2f,.5f,.2f,.9f,.2f,.5f,.2f,.9f,.2f,.5f,.2f },
+          { .2f,.4f,.6f,.8f,.6f,.4f,.2f,.4f,.6f,.8f,.6f,.4f },
+          { 0,0,0,0,0,0,0,0,0,0,0,0 },
+          { 10, 11, 4 } },
     };
     return p;
 }
@@ -96,6 +112,8 @@ inline void applyPattern (juce::AudioProcessorValueTreeState& apvts, const Patte
     setParam (apvts, ids::scale, (float) pt.scale);
     setParam (apvts, ids::lastStep, (float) pt.lastStep);
     setParam (apvts, ids::resetPatch, (float) pt.resetPatch);
+    for (int lane = 0; lane < kNumLanes; ++lane)
+        setParam (apvts, ids::rate (lane), (float) pt.rates[lane]);
 
     // the "x 24" pattern shows off the chained 24-step mode
     const bool is24 = juce::String (pt.name).contains ("24");

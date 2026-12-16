@@ -5,6 +5,7 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <array>
+#include <limits>
 #include <cmath>
 #include <random>
 #include <vector>
@@ -87,6 +88,8 @@ struct Settings
     int direction = DirForward;
     int lastStep = kNumSteps;
     int resetStep = 0;       // 0 = no cable; N = TRIG OUT of step N patched into RESET IN
+    // Lanes B / C: true = run on lane A's clock (same rate), false = own independent clock.
+    std::array<bool, kNumLanes> follow { true, true, true };
     double duty = 0.5;       // gate length as fraction of step
     int velocity = 100;
     int channel = 1;
@@ -134,12 +137,16 @@ class Engine
 public:
     Engine() : rng (0x5a10u) {}
 
+    // Restart every lane from the beginning.
     void reset() noexcept
     {
-        pos = -1;
-        pingDir = 1;
-        finished = false;
-        onceCount = 0;
+        for (auto& c : cur)
+        {
+            c.pos = -1;
+            c.pingDir = 1;
+            c.finished = false;
+            c.onceCount = 0;
+        }
     }
 
     void allNotesOff (juce::MidiBuffer& out, int sample)
@@ -150,59 +157,134 @@ public:
         samplesToOff = -1;
     }
 
-    // Advance one step and emit its MIDI at `sample`. Returns false if nothing was played.
-    bool step (juce::MidiBuffer& out, int sample, const Settings& st, double stepSamples)
+    // Advance one lane by one step. Lane 0 plays the pitch and also drives any CC
+    // lanes that follow its clock; lanes 1 / 2 drive their own CC lane only.
+    bool stepLane (juce::MidiBuffer& out, int sample, const Settings& st, int lane, double stepSamples)
     {
-        if (finished || ! advance (st))
+        auto& c = cur[(size_t) lane];
+        const int banks = lane == 0 ? st.banks() : 1;
+
+        if (c.finished || ! advance (c, st, banks))
         {
-            allNotesOff (out, sample);
+            if (lane == 0)
+                allNotesOff (out, sample);
             return false;
         }
-        fire (out, sample, st, stepSamples);
-        ++fireCount;
 
-        // Patch cable: this step's TRIG OUT is wired to RESET IN, so the sequence
-        // ends here and the next clock starts again from the beginning.
-        if (st.resetStep > 0 && curColumn == st.resetStep - 1)
+        const int last = juce::jlimit (1, kNumSteps, st.lastStep);
+        c.column = c.pos % last;
+        c.bank   = c.pos / last;
+
+        if (lane == 0)
         {
-            if (st.playMode() == PlayOnce)
-                finished = true;
-            else
-                pos = -1;
-            ++resetCount;
+            // CC lanes first so the receiving synth has the new timbre before the note.
+            for (int l = 1; l < kNumLanes; ++l)
+            {
+                if (! st.follow[(size_t) l])
+                    continue;
+                cur[(size_t) l].column = c.column;
+                fireCc (out, sample, st, l - 1, c.column, stepSamples);
+            }
+            fireNote (out, sample, st, c.column, c.bank, stepSamples);
+            ++fireCount;
+        }
+        else
+        {
+            fireCc (out, sample, st, lane - 1, c.column, stepSamples);
+        }
+
+        // Patch cable: TRIG OUT of step N wired to RESET IN, so each lane
+        // restarts after its own step N (or ends there in ONCE modes).
+        if (st.resetStep > 0 && c.column == st.resetStep - 1)
+        {
+            if (st.playMode() == PlayOnce) c.finished = true;
+            else                           c.pos = -1;
+            if (lane == 0) ++resetCount;
         }
         return true;
     }
 
-    // Render one audio block. `ticks` are sample offsets (ascending) where the clock advances.
-    void render (juce::MidiBuffer& out, const int* ticks, int numTicks, int numSamples,
-                 const Settings& st, double stepSamples)
+    // Advance all lanes together (STEP button, MIDI-triggered manual mode, tests).
+    bool stepAll (juce::MidiBuffer& out, int sample, const Settings& st, const double* stepSamples)
+    {
+        for (int l = 1; l < kNumLanes; ++l)
+            if (! st.follow[(size_t) l])
+                stepLane (out, sample, st, l, stepSamples[l]);
+        return stepLane (out, sample, st, 0, stepSamples[0]);
+    }
+
+    bool step (juce::MidiBuffer& out, int sample, const Settings& st, double stepSamples)
+    {
+        const double s[kNumLanes] { stepSamples, stepSamples, stepSamples };
+        return stepAll (out, sample, st, s);
+    }
+
+    // Render one block. Each lane has its own ascending list of tick sample offsets.
+    // Lanes that follow lane A should be given no ticks.
+    void render (juce::MidiBuffer& out, const int* const* ticks, const int* numTicks, int numSamples,
+                 const Settings& st, const double* stepSamples, bool allLanesTogether = false)
     {
         sendPortamentoIfChanged (out, st);
 
+        int idx[kNumLanes] {};
         int cursor = 0;
-        for (int i = 0; i < numTicks; ++i)
+        for (;;)
         {
-            const int t = juce::jlimit (0, juce::jmax (0, numSamples - 1), ticks[i]);
+            // next tick; on a tie the CC lanes go before the pitch lane
+            int lane = -1, t = std::numeric_limits<int>::max();
+            for (int l : { 1, 2, 0 })
+            {
+                if (idx[l] < numTicks[l] && ticks[l][idx[l]] < t)
+                {
+                    t = ticks[l][idx[l]];
+                    lane = l;
+                }
+            }
+            if (lane < 0)
+                break;
+            ++idx[lane];
+
+            t = juce::jlimit (0, juce::jmax (0, numSamples - 1), t);
             advanceTime (out, cursor, t, st);
-            if (! finished)
-                step (out, t, st, stepSamples);
+            if (allLanesTogether) stepAll (out, t, st, stepSamples);
+            else                  stepLane (out, t, st, lane, stepSamples[lane]);
             cursor = t;
         }
         advanceTime (out, cursor, numSamples, st);
     }
 
-    int  position() const noexcept       { return pos; }
-    bool isFinished() const noexcept     { return finished; }
+    // Single shared clock for all lanes (kept for tests / simple use).
+    void render (juce::MidiBuffer& out, const int* ticks, int numTicks, int numSamples,
+                 const Settings& st, double stepSamples)
+    {
+        const int* t[kNumLanes] { ticks, nullptr, nullptr };
+        const int n[kNumLanes] { numTicks, 0, 0 };
+        const double s[kNumLanes] { stepSamples, stepSamples, stepSamples };
+        render (out, t, n, numSamples, st, s, true);
+    }
+
+    int  position() const noexcept       { return cur[0].pos; }
+    bool isFinished() const noexcept     { return cur[0].finished; }
     bool gateOpen() const noexcept       { return activeNote >= 0; }
     int  currentNote() const noexcept    { return activeNote; }
-    int  currentColumn() const noexcept  { return curColumn; }
-    int  currentBank() const noexcept    { return curBank; }
+    int  currentColumn() const noexcept  { return cur[0].column; }
+    int  currentBank() const noexcept    { return cur[0].bank; }
+    int  laneColumn (int lane) const noexcept { return cur[(size_t) lane].column; }
     int  lastCcValue (int lane) const noexcept { return cc[(size_t) lane].lastSent; }
     int  firedCount() const noexcept     { return fireCount; }
     int  resetsCount() const noexcept    { return resetCount; }
 
 private:
+    struct Cursor
+    {
+        int pos = -1;
+        int pingDir = 1;
+        bool finished = false;
+        int onceCount = 0;
+        int column = -1;
+        int bank = 0;
+    };
+
     struct CcState
     {
         float current = -1.0f;
@@ -211,121 +293,110 @@ private:
         int   lastSent = -1;
     };
 
-    bool advance (const Settings& st)
+    bool advance (Cursor& c, const Settings& st, int banks)
     {
-        const int L = juce::jlimit (1, kNumSteps, st.lastStep) * st.banks();
+        const int L = juce::jlimit (1, kNumSteps, st.lastStep) * banks;
         const bool once = st.playMode() == PlayOnce;
 
         for (int attempt = 0; attempt < L; ++attempt)
         {
             int p = 0;
 
-            if (pos < 0 || pos >= L)
+            if (c.pos < 0 || c.pos >= L)
             {
-                pingDir = 1;
+                c.pingDir = 1;
                 if (st.direction == DirReverse)      p = L - 1;
                 else if (st.direction == DirRandom)  p = randomIndex (L);
                 else                                 p = 0;
-                onceCount = 0;
+                c.onceCount = 0;
             }
             else
             {
                 switch (st.direction)
                 {
                     case DirReverse:
-                        p = pos - 1;
-                        if (p < 0) { if (once) { finished = true; return false; } p = L - 1; }
+                        p = c.pos - 1;
+                        if (p < 0) { if (once) { c.finished = true; return false; } p = L - 1; }
                         break;
 
                     case DirPendulum:
-                        if (L == 1) { if (once) { finished = true; return false; } p = 0; break; }
-                        p = pos + pingDir;
-                        if (p >= L)      { pingDir = -1; p = L - 2; }
-                        else if (p < 0)  { if (once) { finished = true; return false; } pingDir = 1; p = 1; }
+                        if (L == 1) { if (once) { c.finished = true; return false; } p = 0; break; }
+                        p = c.pos + c.pingDir;
+                        if (p >= L)      { c.pingDir = -1; p = L - 2; }
+                        else if (p < 0)  { if (once) { c.finished = true; return false; } c.pingDir = 1; p = 1; }
                         break;
 
                     case DirRandom:
-                        if (once && onceCount >= L - 1) { finished = true; return false; }
+                        if (once && c.onceCount >= L - 1) { c.finished = true; return false; }
                         p = randomIndex (L);
                         break;
 
                     case DirForward:
                     default:
-                        p = pos + 1;
-                        if (p >= L) { if (once) { finished = true; return false; } p = 0; }
+                        p = c.pos + 1;
+                        if (p >= L) { if (once) { c.finished = true; return false; } p = 0; }
                         break;
                 }
-                ++onceCount;
+                ++c.onceCount;
             }
 
-            pos = p;
-            const int column = pos % juce::jlimit (1, kNumSteps, st.lastStep);
+            c.pos = p;
+            const int column = c.pos % juce::jlimit (1, kNumSteps, st.lastStep);
             if (st.sw[(size_t) column] != SwSkip)
                 return true;
         }
         return false; // every step is set to SKIP
     }
 
-    void fire (juce::MidiBuffer& out, int sample, const Settings& st, double stepSamples)
+    void fireCc (juce::MidiBuffer& out, int sample, const Settings& st, int ccLane, int column, double stepSamples)
     {
-        const int last = juce::jlimit (1, kNumSteps, st.lastStep);
-        curColumn = pos % last;
-        curBank   = pos / last;
+        if (! st.ccLaneActive (ccLane))
+            return;
 
-        // CC lanes first so the receiving synth has the new timbre before the note.
-        for (int lane = 0; lane < 2; ++lane)
+        auto& c = cc[(size_t) ccLane];
+        const float target = (float) st.ccValueForStep (ccLane, column);
+        const float glide  = st.ccGlide[(size_t) ccLane];
+
+        if (glide <= 0.001f || c.current < 0.0f)
         {
-            if (! st.ccLaneActive (lane))
-                continue;
-
-            auto& c = cc[(size_t) lane];
-            const float target = (float) st.ccValueForStep (lane, curColumn);
-            const float glide  = st.ccGlide[(size_t) lane];
-
-            if (glide <= 0.001f || c.current < 0.0f)
-            {
-                c.current = target;
-                c.target  = target;
-                c.rate    = 0.0f;
-                emitCc (out, sample, st, lane, (int) target);
-            }
-            else
-            {
-                c.target = target;
-                const double glideSamples = juce::jmax (1.0, (double) glide * stepSamples);
-                c.rate = (float) ((target - c.current) / glideSamples);
-            }
-        }
-
-        if (st.sw[(size_t) curColumn] == SwOn)
-        {
-            const int note = st.pitchForStep (curBank, curColumn);
-            const bool legato = st.porta > 0.001f;
-
-            if (legato && activeNote == note)
-            {
-                // tie: keep the note sounding
-            }
-            else
-            {
-                if (activeNote >= 0 && ! legato)
-                    out.addEvent (juce::MidiMessage::noteOff (noteChannel, activeNote), sample);
-
-                out.addEvent (juce::MidiMessage::noteOn (st.channel, note, (juce::uint8) juce::jlimit (1, 127, st.velocity)), sample);
-
-                if (activeNote >= 0 && legato)
-                    out.addEvent (juce::MidiMessage::noteOff (noteChannel, activeNote), sample);
-            }
-
-            activeNote  = note;
-            noteChannel = st.channel;
-            samplesToOff = st.duty >= 0.99 ? -1
-                                           : juce::jmax (1, (int) (st.duty * stepSamples));
+            c.current = target;
+            c.target  = target;
+            c.rate    = 0.0f;
+            emitCc (out, sample, st, ccLane, (int) target);
         }
         else
         {
-            allNotesOff (out, sample);
+            c.target = target;
+            const double glideSamples = juce::jmax (1.0, (double) glide * stepSamples);
+            c.rate = (float) ((target - c.current) / glideSamples);
         }
+    }
+
+    void fireNote (juce::MidiBuffer& out, int sample, const Settings& st, int column, int bank, double stepSamples)
+    {
+        if (st.sw[(size_t) column] != SwOn)
+        {
+            allNotesOff (out, sample);
+            return;
+        }
+
+        const int note = st.pitchForStep (bank, column);
+        const bool legato = st.porta > 0.001f;
+
+        if (! (legato && activeNote == note))   // same note + legato = tie
+        {
+            if (activeNote >= 0 && ! legato)
+                out.addEvent (juce::MidiMessage::noteOff (noteChannel, activeNote), sample);
+
+            out.addEvent (juce::MidiMessage::noteOn (st.channel, note, (juce::uint8) juce::jlimit (1, 127, st.velocity)), sample);
+
+            if (activeNote >= 0 && legato)
+                out.addEvent (juce::MidiMessage::noteOff (noteChannel, activeNote), sample);
+        }
+
+        activeNote   = note;
+        noteChannel  = st.channel;
+        samplesToOff = st.duty >= 0.99 ? -1 : juce::jmax (1, (int) (st.duty * stepSamples));
     }
 
     void advanceTime (juce::MidiBuffer& out, int from, int to, const Settings& st)
@@ -395,17 +466,11 @@ private:
     int randomIndex (int n) { return (int) (rng() % (unsigned) juce::jmax (1, n)); }
 
     std::mt19937 rng;
-    int pos = -1;
-    int pingDir = 1;
-    bool finished = false;
-    int onceCount = 0;
+    std::array<Cursor, kNumLanes> cur {};
 
     int activeNote = -1;
     int noteChannel = 1;
     int samplesToOff = -1;
-
-    int curColumn = -1;
-    int curBank = 0;
     int fireCount = 0;
     int resetCount = 0;
 

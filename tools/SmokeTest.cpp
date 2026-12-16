@@ -56,6 +56,31 @@ int main (int argc, char** argv)
         std::printf ("patched step5: %s(expect 0 1 2 3 4 0 1 2)\n", str.toRawUTF8());
     }
 
+    // independent lane rates: A 1/16, B 1/8, C 1/4 for one second @120
+    {
+        auto setP = [&] (const char* id, float v) { auto* prm = sq->apvts.getParameter (id); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); };
+        setP ("resetpatch", 0.0f);
+        setP ("b_rate", 7.0f);   // 1/8
+        setP ("c_rate", 4.0f);   // 1/4
+        for (int s = 1; s <= 12; ++s)
+        {
+            sq->apvts.getParameter ("s" + juce::String (s) + "_b")->setValueNotifyingHost ((float) s / 13.0f);
+            sq->apvts.getParameter ("s" + juce::String (s) + "_c")->setValueNotifyingHost ((float) s / 13.0f);
+        }
+        setP ("run", 0.0f); { juce::MidiBuffer m; proc->processBlock (buf, m); }
+        setP ("run", 1.0f);
+        int notes = 0, b = 0, c = 0;
+        for (int k = 0; k < 100; ++k)
+        {
+            juce::MidiBuffer m; proc->processBlock (buf, m);
+            for (auto e : m) { auto msg = e.getMessage();
+                if (msg.isNoteOn()) ++notes;
+                if (msg.isController() && msg.getControllerNumber() == 74) ++b;
+                if (msg.isController() && msg.getControllerNumber() == 71) ++c; }
+        }
+        std::printf ("lane rates: notes=%d cc74=%d cc71=%d (expect 8 4 2)\n", notes, b, c);
+    }
+
     // snapshot the editor
     if (argc > 1) {
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc->createEditor());

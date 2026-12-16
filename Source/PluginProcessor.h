@@ -42,6 +42,7 @@ public:
 
     // ---- audio -> GUI state
     std::atomic<int>  uiColumn { -1 };
+    std::atomic<int>  uiLaneColumn[sq10::kNumLanes] { { -1 }, { -1 }, { -1 } };
     std::atomic<int>  uiBank { 0 };
     std::atomic<bool> uiGate { false };
     std::atomic<int>  uiNote { -1 };
@@ -68,7 +69,7 @@ private:
         std::atomic<float>* run = nullptr;
         std::atomic<float>* hostSync = nullptr;
         std::atomic<float>* tempo = nullptr;
-        std::atomic<float>* rate = nullptr;
+        std::atomic<float>* rate[sq10::kNumLanes] {};
         std::atomic<float>* mode = nullptr;
         std::atomic<float>* direction = nullptr;
         std::atomic<float>* lastStep = nullptr;
@@ -105,7 +106,8 @@ private:
     double sampleRate = 44100.0;
     double internalPpq = 0.0;
     double lastPpqEnd = 0.0;
-    long long lastTickIndex = std::numeric_limits<long long>::min();
+    long long lastTickIndex[sq10::kNumLanes] { std::numeric_limits<long long>::min(), std::numeric_limits<long long>::min(), std::numeric_limits<long long>::min() };
+    void resetTickIndices() { for (auto& t : lastTickIndex) t = std::numeric_limits<long long>::min(); }
     bool wasRunning = false;
     int transpose = 0;
 

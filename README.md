@@ -18,13 +18,13 @@ Every push to `main` builds the plugin on GitHub Actions:
 2. Copy `sq10.vst3` to `C:\Program Files\Common Files\VST3\`.
 3. Rescan plugins in your DAW. `sq10.exe` is a standalone version.
 
-Pushing a tag such as `v1.0.0` also attaches `sq10-windows-x64.zip` to a GitHub Release.
+Pushing a tag such as `v1.2.0` also attaches `sq10-windows-x64.zip` to a GitHub Release.
 
 ## Panel
 
 | Section | Controls |
 |---|---|
-| **CLOCK** | Big TEMPO dial, Rate (1/4 to 1/32 incl. triplets), HOST SYNC, Mode, Direction, RUN / STEP / RESET |
+| **CLOCK** | Big TEMPO dial, HOST SYNC, **A / B / C RATE** (one clock per lane), Mode, Direction, RUN / STEP / RESET |
 | **SEQUENCER** | 12 columns x 3 knobs (A, B, C) with LCD readouts, step pads (**ON** plays, **REST** sends CCs with no note, **SKIP** removes the step), and a **TRIG** jack per step plus **RESET IN** |
 | **CHANNELS** | A: Root, Range (1-5 oct), Portamento. B / C: CC number (LCD + `<` `>`, or click the LCD for a full CC menu), Glide, Min, Max, lane ON |
 | **OUTPUT** | Duty (gate length), Swing, Velocity, Last Step, MIDI channel, Key Transpose |
@@ -35,6 +35,17 @@ Pushing a tag such as `v1.0.0` also attaches `sq10-windows-x64.zip` to a GitHub 
 
 Double-click any knob to reset it. While you drag a knob, a bubble shows the note or CC value it outputs. The window can be resized from the corner.
 
+### Independent lane rates
+
+Each lane has its own RATE knob: 1/1, 1/2, 1/4D, 1/2T, 1/4, 1/8D, 1/4T, 1/8, 1/16D, 1/8T, 1/16, 1/16T and 1/32 (D = dotted, T = triplet). The current rate also shows under each lane letter in the sequencer.
+
+- When a lane's rate matches lane A's, it locks to lane A's steps, so the three knobs in a column play together, as on the original (Random direction included).
+- With different rates, each lane runs its own playhead over its 12 knobs, and its LCD strip highlights its own position. For example, pitch on 1/16, a cutoff sweep on 1/8T and resonance on 1/4 drift against each other and realign at the bar line.
+- All lanes restart together on transport start, a host loop, or RESET. STEP (and MIDI notes in MAN modes) advance every lane by one step.
+- Swing applies to each lane on its own grid. Duty sets the gate length as a fraction of lane A's step.
+- In 24-step modes, lane B is part of the pitch sequence, so it runs at lane A's rate and B RATE is disabled.
+- The factory patterns *poly drift* and *triplet pulse* show this off.
+
 ### Patch cables: shorter sequences
 
 Like on the SQ-10, every step has a **TRIG** output. Drag a cable from a step's TRIG jack into **RESET IN**, and the sequence restarts after that step. For example, TRIG 5 → RESET IN plays 1-2-3-4-5, 1-2-3-4-5...
@@ -43,6 +54,7 @@ Like on the SQ-10, every step has a **TRIG** output. Drag a cable from a step's 
 - The step's trigger fires even when the step is set to REST, but not when it is SKIP (like the hardware).
 - In reverse direction, the sequence jumps back to step 12. In ONCE modes, the patched step ends the run.
 - In 24-step modes, the jack fires on that column in either half. Patching TRIG 4 therefore loops A1-A4.
+- With independent lane rates, the cable shortens every lane to that step, and each lane loops at its own rate. The TRIG jack LEDs follow lane A.
 - The patch is a normal parameter (*Reset Patch*), so it is saved with your project and can be automated.
 
 ### Modes (6-position, as on the original)

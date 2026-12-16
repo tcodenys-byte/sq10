@@ -206,6 +206,40 @@ int main()
         check (n.size() == 3 && e.isFinished(), "reset patch ends ONCE mode");
     }
 
+    // ---- independent lane clocks: A every 1000 samples, C every 2000 (half speed)
+    {
+        Engine e; auto st = chromaticRamp();
+        st.follow = { true, true, false };
+        st.ccNum = { 74, 71 };
+        for (int s = 0; s < kNumSteps; ++s) st.knob[2][(size_t) s] = (float) s / 11.0f; // distinct C values
+        const int a[] { 0, 1000, 2000, 3000 };
+        const int c[] { 0, 2000 };
+        const int* t[3] { a, nullptr, c };
+        const int n[3] { 4, 0, 2 };
+        const double ss[3] { 1000.0, 1000.0, 2000.0 };
+        juce::MidiBuffer b;
+        e.render (b, t, n, 4000, st, ss);
+        int notes = 0; std::vector<int> c71;
+        for (auto& x : collect (b)) { if (x.on) ++notes; if (x.cc && x.a == 71) c71.push_back (x.b); }
+        check (notes == 4, "independent: lane A plays 4 steps");
+        check (c71.size() == 2 && c71[0] == 0 && c71[1] == 12, "independent: lane C moved 2 steps (values 0, 12)");
+        check (e.laneColumn (0) == 3 && e.laneColumn (2) == 1, "independent: lanes at their own columns");
+    }
+
+    // ---- reset patch applies to each lane on its own clock
+    {
+        Engine e; auto st = chromaticRamp(); st.resetStep = 2;
+        st.follow = { true, true, false };
+        const int a[] { 0 };
+        const int c[] { 0, 1, 2 };
+        const int* t[3] { a, nullptr, c };
+        const int n[3] { 1, 0, 3 };
+        const double ss[3] { 1000.0, 1000.0, 1000.0 };
+        juce::MidiBuffer b;
+        e.render (b, t, n, 100, st, ss);
+        check (e.laneColumn (2) == 0, "patch: lane C loops 1-2-1 on its own clock");
+    }
+
     if (failures == 0)
         std::printf ("All sq10 engine tests passed.\n");
     return failures == 0 ? 0 : 1;

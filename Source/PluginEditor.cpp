@@ -39,17 +39,19 @@ namespace
     class Tag : public juce::Component
     {
     public:
-        explicit Tag (std::function<juce::String()> f) : fn (std::move (f)) { setInterceptsMouseClicks (false, false); }
+        explicit Tag (std::function<juce::String()> f, juce::Colour c = colours::orange)
+            : fn (std::move (f)), colour (c) { setInterceptsMouseClicks (false, false); }
         void refresh() { auto t = fn(); if (t != text) { text = t; repaint(); } }
         void paint (juce::Graphics& g) override
         {
-            g.setColour (colours::orange);
+            g.setColour (colour);
             g.setFont (uiFont (10.0f));
             g.drawFittedText (text, getLocalBounds(), juce::Justification::centred, 1, 0.7f);
         }
     private:
         std::function<juce::String()> fn;
         juce::String text;
+        juce::Colour colour;
     };
 }
 
@@ -71,12 +73,26 @@ Sq10Panel::Sq10Panel (Sq10Processor& p) : proc (p)
         {
             const bool host = getValue (ids::hostSync) > 0.5f && proc.uiHostClock.load();
             return juce::StringArray { juce::String (host ? proc.uiBpm.load() : getValue (ids::tempo), 1) + (host ? " H" : "") };
-        }, { 106, 214, 120, 32 }, 18.0f);
+        }, { 30, 216, 124, 32 }, 18.0f);
 
-        auto* rate = knob (ids::rate, centred (92, 312, 50, 50), 6, "RATE", false);
-        knobLabels (*rate, rateNames());
+        syncButton = button ("HOST SYNC", { 172, 212, 118, 44 }, "INTERNAL", ids::hostSync);
 
-        syncButton = button ("HOST SYNC", { 200, 292, 96, 44 }, "INTERNAL", ids::hostSync);
+        // independent clock rate per lane
+        for (int lane = 0; lane < kNumLanes; ++lane)
+        {
+            const int cx = 66 + lane * 100;
+            const auto L = juce::String::charToString ((juce::juce_wchar) ('A' + lane));
+            auto* r = knob (ids::rate (lane), centred (cx, 298, 46, 46), rateNames().size(), L + " RATE", false);
+            const auto id = ids::rate (lane);
+            auto* d = lcd ([this, &apvts, id, lane]
+            {
+                if (lane == 1 && proc.readSettings().banks() == 2)
+                    return juce::StringArray { "= A" };
+                return juce::StringArray { apvts.getParameter (id)->getCurrentValueAsText() };
+            }, centred (cx, 352, 76, 22), 13.0f);
+            if (lane == 1)
+                laneBRate = { r, d };
+        }
 
         auto* mode = knob (ids::mode, centred (86, 418, 50, 50), 6, "MODE", false);
         knobLabels (*mode, modeNames());
@@ -107,6 +123,17 @@ Sq10Panel::Sq10Panel (Sq10Processor& p) : proc (p)
         laneTags[lane] = tag.get();
         addAndMakeVisible (*tag);
         owned.push_back (std::move (tag));
+
+        auto rateTag = std::make_unique<Tag> ([this, lane]
+        {
+            const auto st = proc.readSettings();
+            if (lane == 1 && st.banks() == 2) return juce::String ("@ A RATE");
+            return "@ " + proc.apvts.getParameter (ids::rate (lane))->getCurrentValueAsText();
+        }, colours::textDim);
+        rateTag->setBounds (340, rowY[lane] + 26, 68, 14);
+        rateTags[lane] = rateTag.get();
+        addAndMakeVisible (*rateTag);
+        owned.push_back (std::move (rateTag));
 
         auto strip = std::make_unique<LcdStrip> ([this, lane] (int s)
         {
@@ -223,7 +250,10 @@ Sq10Panel::Sq10Panel (Sq10Processor& p) : proc (p)
         auto* on = button ("ON", { 1464, y0 + 86, 72, 44 }, lane == 0 ? "LANE B" : "LANE C", ids::ccOn (lane));
 
         if (lane == 0)
+        {
             laneBControls = { display, dn, up, glide, mn, mx, on };
+            laneBControls.insert (laneBControls.end(), laneBRate.begin(), laneBRate.end());
+        }
     }
 
     // ================================================================= OUTPUT
@@ -771,10 +801,12 @@ void Sq10Panel::timerCallback()
         static_cast<StepBar*> (stepBars[s])->setLit (s == column ? (gate ? 1.0f : 0.6f) : 0.0f);
 
     strips[0]->refresh (! twentyFour || bank == 0 ? column : -1);
-    strips[1]->refresh (! twentyFour || bank == 1 ? column : -1);
-    strips[2]->refresh (column);
+    strips[1]->refresh (twentyFour ? (bank == 1 ? column : -1) : proc.uiLaneColumn[1].load());
+    strips[2]->refresh (proc.uiLaneColumn[2].load());
 
     for (auto* t : laneTags)
+        static_cast<Tag*> (t)->refresh();
+    for (auto* t : rateTags)
         static_cast<Tag*> (t)->refresh();
     for (auto* l : lcds)
         l->refresh();
