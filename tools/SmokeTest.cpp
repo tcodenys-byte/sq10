@@ -43,10 +43,23 @@ int main (int argc, char** argv)
     for (int b = 0; b < 100; ++b) { juce::MidiBuffer m; proc->processBlock (buf, m); for (auto e : m) if (e.getMessage().isNoteOn()) ++internal; }
     std::printf ("no host: notes=%d (expect 8)\n", internal);
 
+    // patch cable: TRIG 5 -> RESET IN, internal clock, 1/16 @120 => 8 steps per second
+    {
+        auto setP = [&] (const char* id, float v) { auto* prm = sq->apvts.getParameter (id); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); };
+        setP ("resetpatch", 5.0f);
+        for (int s = 1; s <= 12; ++s) { auto id = "s" + juce::String (s) + "_a"; auto* prm = sq->apvts.getParameter (id); prm->setValueNotifyingHost ((float) (s - 1) / 24.0f); }
+        setP ("run", 0.0f); { juce::MidiBuffer m; proc->processBlock (buf, m); }
+        setP ("run", 1.0f);
+        std::vector<int> seq;
+        for (int b = 0; b < 100; ++b) { juce::MidiBuffer m; proc->processBlock (buf, m); for (auto e : m) if (e.getMessage().isNoteOn()) seq.push_back (e.getMessage().getNoteNumber() - 36); }
+        juce::String str; for (int v : seq) str << v << " ";
+        std::printf ("patched step5: %s(expect 0 1 2 3 4 0 1 2)\n", str.toRawUTF8());
+    }
+
     // snapshot the editor
     if (argc > 1) {
         std::unique_ptr<juce::AudioProcessorEditor> ed (proc->createEditor());
-        ed->setSize (1480, 800);
+        ed->setSize (1560, 880);
         auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
         juce::File f (argv[1]); f.deleteFile(); juce::FileOutputStream os (f);
         juce::PNGImageFormat().writeImageToStream (img, os);

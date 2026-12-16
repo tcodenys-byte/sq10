@@ -1,6 +1,6 @@
 # sq10
 
-**by byte**: a three-channel, 12-step analog-style step sequencer plugin (VST3, Windows) inspired by the Korg SQ-10, with a vintage Moog-style panel.
+**by byte**: a three-channel, 12-step analog-style step sequencer plugin (VST3, Windows) inspired by the Korg SQ-10, with a hands-on hardware-style panel and patchable step-to-reset cables.
 
 ![sq10 panel](docs/panel.png)
 
@@ -8,7 +8,7 @@
 - **Channels B and C** send **MIDI CC**, and you can pick any CC number for each.
 - Works as a MIDI generator: put it on an instrument track and route its MIDI out to your synth. A small built-in "preview voice" lets you hear it with no routing.
 
-> *sq10* is an independent emulation and is not affiliated with Korg or Moog.
+> *sq10* is an independent emulation and is not affiliated with Korg.
 
 ## Download
 
@@ -24,15 +24,26 @@ Pushing a tag such as `v1.0.0` also attaches `sq10-windows-x64.zip` to a GitHub 
 
 | Section | Controls |
 |---|---|
-| **CLOCK** | Tempo (30–300 BPM), Rate (1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32), Sync rocker (HOST / INT), Mode, Direction, RUN / STEP / RESET |
-| **SEQUENCER** | 12 columns × 3 knobs (A, B, C), a step LED, and a 3-way bat switch per step: **ON** plays the step, **REST** sends its CCs but no note, **SKIP** removes the step from the sequence |
-| **CHANNELS** | A: Root, Range (1–5 oct), Portamento, Quantize scale. B / C: CC number, ON/OFF, Glide, live output value |
-| **OUTPUT** | Faders: Duty (gate length), Swing, Velocity, B min/max, C min/max (scales the knob range to a CC range) |
-| **MIDI** | Output channel, Last Step (1–12), Key Transpose, current transpose |
-| **VOICE** | Preview mono synth: on/off, saw/square, Cutoff, Emphasis, Contour, Decay, Volume. It follows CC74 (cutoff), CC71 (emphasis), CC7 and portamento, so lanes B and C can drive it |
-| **PATCH** | Jacks with activity LEDs: clock, reset, gate and A/B/C outputs |
+| **CLOCK** | Big TEMPO dial, Rate (1/4 to 1/32 incl. triplets), HOST SYNC, Mode, Direction, RUN / STEP / RESET |
+| **SEQUENCER** | 12 columns x 3 knobs (A, B, C) with LCD readouts, step pads (**ON** plays, **REST** sends CCs with no note, **SKIP** removes the step), and a **TRIG** jack per step plus **RESET IN** |
+| **CHANNELS** | A: Root, Range (1-5 oct), Portamento. B / C: CC number (LCD + `<` `>`, or click the LCD for a full CC menu), Glide, Min, Max, lane ON |
+| **OUTPUT** | Duty (gate length), Swing, Velocity, Last Step, MIDI channel, Key Transpose |
+| **SCALE** | Pads: Root -/+, Octave -/+, Range -/+, 11 quantiser scales, Random A |
+| **VOICE** | Preview mono synth: Cutoff, Emphasis, Contour, Decay, Volume, Saw/Square. It follows CC74 (cutoff), CC71 (emphasis), CC7 and portamento, so lanes B and C can drive it |
+| **MONITOR** | Step position, note and gate, patch status, clock/gate lights, Unplug |
+| **Bottom bar** | Pattern browser (`<` name `>`, click the name for a list), RANDOM, SAVE / LOAD (`.sq10` files), INIT |
 
-Double-click any knob or fader to reset it. Hover a knob while dragging to see the note or CC value it outputs.
+Double-click any knob to reset it. While you drag a knob, a bubble shows the note or CC value it outputs. The window can be resized from the corner.
+
+### Patch cables: shorter sequences
+
+Like on the SQ-10, every step has a **TRIG** output. Drag a cable from a step's TRIG jack into **RESET IN**, and the sequence restarts after that step. For example, TRIG 5 → RESET IN plays 1-2-3-4-5, 1-2-3-4-5...
+
+- Drag either end of a cable to re-patch it; drop it on empty panel, double-click a jack, or press **UNPLUG CABLE** to remove it.
+- The step's trigger fires even when the step is set to REST, but not when it is SKIP (like the hardware).
+- In reverse direction, the sequence jumps back to step 12. In ONCE modes, the patched step ends the run.
+- In 24-step modes, the jack fires on that column in either half. Patching TRIG 4 therefore loops A1-A4.
+- The patch is a normal parameter (*Reset Patch*), so it is saved with your project and can be automated.
 
 ### Modes (6-position, as on the original)
 
@@ -85,8 +96,9 @@ The plugin ends up in `build\sq10_artefacts\Release\VST3\sq10.vst3`. To use a lo
 | `Source/Parameters.h` | All automatable parameters |
 | `Source/PluginProcessor.*` | Host/internal clock, swing, MIDI in/out, state |
 | `Source/PreviewVoice.h` | Mono saw/square + resonant low-pass preview synth |
-| `Source/MoogLookAndFeel.h`, `Source/Components.h` | Knobs, faders, rockers, bat switches, jacks, LEDs |
-| `Source/PluginEditor.*` | Panel layout (scalable; drag the corner) |
+| `Source/ByteLookAndFeel.h`, `Source/Components.h` | Knobs, bar buttons, LCDs, pads, patch jacks and cables |
+| `Source/Patterns.h` | Factory patterns, randomiser |
+| `Source/PluginEditor.*` | Panel layout, cable dragging, pattern browser |
 | `tests/EngineTests.cpp` | Engine unit tests |
 
 ## License

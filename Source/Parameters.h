@@ -14,6 +14,7 @@ namespace ids
     inline const juce::String mode      = "mode";
     inline const juce::String direction = "direction";
     inline const juce::String lastStep  = "laststep";
+    inline const juce::String resetPatch = "resetpatch";
     inline const juce::String duty      = "duty";
     inline const juce::String swing     = "swing";
     inline const juce::String velocity  = "velocity";
@@ -145,6 +146,8 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ids::mode, 1 }, "Mode", modeNames(), 0));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ids::direction, 1 }, "Direction", directionNames(), 0));
     layout.add (std::make_unique<AudioParameterInt> (ParameterID { ids::lastStep, 1 }, "Last Step", 1, kNumSteps, kNumSteps));
+    layout.add (std::make_unique<AudioParameterInt> (ParameterID { ids::resetPatch, 1 }, "Reset Patch", 0, kNumSteps, 0,
+                    AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int) { return v == 0 ? String ("--") : "STEP " + String (v); })));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { ids::duty, 1 }, "Duty",
                     NormalisableRange<float> (0.05f, 1.0f, 0.01f), 0.5f, pct));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { ids::swing, 1 }, "Swing",

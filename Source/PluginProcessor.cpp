@@ -21,6 +21,7 @@ Sq10Processor::Sq10Processor()
     p.mode      = raw (ids::mode);
     p.direction = raw (ids::direction);
     p.lastStep  = raw (ids::lastStep);
+    p.resetPatch = raw (ids::resetPatch);
     p.duty      = raw (ids::duty);
     p.swing     = raw (ids::swing);
     p.velocity  = raw (ids::velocity);
@@ -79,6 +80,7 @@ Settings Sq10Processor::readSettings() const
     st.mode      = (int) p.mode->load();
     st.direction = (int) p.direction->load();
     st.lastStep  = (int) p.lastStep->load();
+    st.resetStep = (int) p.resetPatch->load();
     st.duty      = p.duty->load();
     st.velocity  = (int) p.velocity->load();
     st.channel   = (int) p.channel->load() + 1;
@@ -146,6 +148,7 @@ void Sq10Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         hostSync = false;
     uiHostClock.store (hasHostClock);
     bpm = juce::jlimit (10.0, 999.0, bpm);
+    uiBpm.store ((float) bpm);
 
     const double stepBeats    = rateBeats ((int) p.rate->load());
     const double ppqPerSample = bpm / 60.0 / sampleRate;
@@ -262,6 +265,8 @@ void Sq10Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     uiRunning.store (runningNow);
     uiCc[0].store (engine.lastCcValue (0));
     uiCc[1].store (engine.lastCcValue (1));
+    uiFireCount.store (engine.firedCount());
+    uiResetCount.store (engine.resetsCount());
 
     wasRunning = runningNow;
     lastPpqEnd = ppqEnd;

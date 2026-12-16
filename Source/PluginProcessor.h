@@ -51,6 +51,13 @@ public:
     std::atomic<int>  uiClockFlash { 0 };
     std::atomic<int>  uiTranspose { 0 };
     std::atomic<bool> uiHostClock { false };
+    std::atomic<int>  uiFireCount { 0 };
+    std::atomic<float> uiBpm { 120.0f };
+    std::atomic<int>  uiResetCount { 0 };
+
+    // Name of the loaded pattern (message thread only; stored in the state tree).
+    juce::String getPatternName() const { return apvts.state.getProperty ("patternName", "init").toString(); }
+    void setPatternName (const juce::String& n) { apvts.state.setProperty ("patternName", n, nullptr); }
 
     // Builds the engine settings from the current parameter values (also used by the editor).
     sq10::Settings readSettings() const;
@@ -65,6 +72,7 @@ private:
         std::atomic<float>* mode = nullptr;
         std::atomic<float>* direction = nullptr;
         std::atomic<float>* lastStep = nullptr;
+        std::atomic<float>* resetPatch = nullptr;
         std::atomic<float>* duty = nullptr;
         std::atomic<float>* swing = nullptr;
         std::atomic<float>* velocity = nullptr;

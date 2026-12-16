@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(sq10 VERSION 1.0.0 LANGUAGES C CXX)
+project(sq10 VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -48,6 +48,7 @@ target_sources(sq10 PRIVATE
 target_include_directories(sq10 PRIVATE Source)
 
 target_compile_definitions(sq10 PUBLIC
+    SQ10_VERSION="${PROJECT_VERSION}"
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0)
@@ -80,7 +81,7 @@ if(SQ10_BUILD_SMOKETEST)
     juce_add_gui_app(sq10_smoketest PRODUCT_NAME "sq10_smoketest")
     target_sources(sq10_smoketest PRIVATE tools/SmokeTest.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
     target_include_directories(sq10_smoketest PRIVATE Source)
-    target_compile_definitions(sq10_smoketest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_compile_definitions(sq10_smoketest PRIVATE SQ10_VERSION="${PROJECT_VERSION}" JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
     target_link_libraries(sq10_smoketest PRIVATE juce::juce_audio_utils juce::juce_audio_processors
                           PUBLIC juce::juce_recommended_config_flags)
 endif()

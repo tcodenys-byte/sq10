@@ -86,6 +86,7 @@ struct Settings
     int mode = 0;            // 0..5 : 12 CONT, 12 ONCE, 12 MAN, 24 CONT, 24 ONCE, 24 MAN
     int direction = DirForward;
     int lastStep = kNumSteps;
+    int resetStep = 0;       // 0 = no cable; N = TRIG OUT of step N patched into RESET IN
     double duty = 0.5;       // gate length as fraction of step
     int velocity = 100;
     int channel = 1;
@@ -152,12 +153,24 @@ public:
     // Advance one step and emit its MIDI at `sample`. Returns false if nothing was played.
     bool step (juce::MidiBuffer& out, int sample, const Settings& st, double stepSamples)
     {
-        if (! advance (st))
+        if (finished || ! advance (st))
         {
             allNotesOff (out, sample);
             return false;
         }
         fire (out, sample, st, stepSamples);
+        ++fireCount;
+
+        // Patch cable: this step's TRIG OUT is wired to RESET IN, so the sequence
+        // ends here and the next clock starts again from the beginning.
+        if (st.resetStep > 0 && curColumn == st.resetStep - 1)
+        {
+            if (st.playMode() == PlayOnce)
+                finished = true;
+            else
+                pos = -1;
+            ++resetCount;
+        }
         return true;
     }
 
@@ -186,6 +199,8 @@ public:
     int  currentColumn() const noexcept  { return curColumn; }
     int  currentBank() const noexcept    { return curBank; }
     int  lastCcValue (int lane) const noexcept { return cc[(size_t) lane].lastSent; }
+    int  firedCount() const noexcept     { return fireCount; }
+    int  resetsCount() const noexcept    { return resetCount; }
 
 private:
     struct CcState
@@ -391,6 +406,8 @@ private:
 
     int curColumn = -1;
     int curBank = 0;
+    int fireCount = 0;
+    int resetCount = 0;
 
     std::array<CcState, 2> cc {};
     std::array<int, 2> lastCcNum { -1, -1 };

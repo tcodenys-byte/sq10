@@ -1,344 +1,437 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
-#include "MoogLookAndFeel.h"
+#include "ByteLookAndFeel.h"
 #include "Sequencer.h"
 
 namespace sq10
 {
 
 //==============================================================================
-// Minimoog-style coloured rocker switch with legends above and below.
-class Rocker : public juce::Button
+// Charcoal button with an orange LED bar and an optional orange caption below.
+class BarButton : public juce::Button
 {
 public:
-    Rocker (juce::Colour c, juce::String onText, juce::String offText)
-        : juce::Button ({}), colour (c), topText (std::move (onText)), bottomText (std::move (offText))
-    {
-        setClickingTogglesState (true);
-    }
-
-    void paintButton (juce::Graphics& g, bool over, bool) override
-    {
-        using namespace juce;
-        auto b = getLocalBounds().toFloat();
-        const bool on = getToggleState();
-
-        g.setFont (panelFont (10.5f));
-        g.setColour (on ? colours::legend : colours::legendDim);
-        g.drawText (topText, b.removeFromTop (13.0f), Justification::centred);
-        g.setColour (! on ? colours::legend : colours::legendDim);
-        g.drawText (bottomText, b.removeFromBottom (13.0f), Justification::centred);
-
-        auto body = b.reduced (jmax (0.0f, (b.getWidth() - 26.0f) * 0.5f), 2.0f);
-
-        // bezel
-        g.setColour (Colours::black);
-        g.fillRoundedRectangle (body.expanded (3.0f), 3.0f);
-        g.setColour (Colour (0xff3a3a3a));
-        g.drawRoundedRectangle (body.expanded (3.0f), 3.0f, 1.0f);
-
-        auto topHalf = body.withHeight (body.getHeight() * 0.5f);
-        auto botHalf = topHalf.withY (topHalf.getBottom());
-        const Colour base = colour.withMultipliedBrightness (over ? 1.08f : 1.0f);
-
-        // pressed half is in shadow, raised half catches the light
-        auto paintHalf = [&] (Rectangle<float> r, bool pressed, bool isTop)
-        {
-            const Colour a = pressed ? base.darker (0.55f) : base.brighter (0.25f);
-            const Colour z = pressed ? base.darker (0.25f) : base.darker (0.15f);
-            g.setGradientFill (ColourGradient (isTop ? a : z, r.getX(), r.getY(),
-                                               isTop ? z : a, r.getX(), r.getBottom(), false));
-            g.fillRect (r);
-        };
-        paintHalf (topHalf, on, true);
-        paintHalf (botHalf, ! on, false);
-
-        g.setColour (Colours::black.withAlpha (0.5f));
-        g.drawLine (body.getX(), body.getCentreY(), body.getRight(), body.getCentreY(), 1.0f);
-        g.drawRect (body, 1.0f);
-    }
-
-private:
-    juce::Colour colour;
-    juce::String topText, bottomText;
-};
-
-//==============================================================================
-// Square chrome-bezel push button with an LED above it.
-class PushButton : public juce::Button
-{
-public:
-    PushButton (juce::String buttonText, juce::Colour led, bool latching)
-        : juce::Button (buttonText), ledColour (led)
+    BarButton (juce::String text, juce::String captionText = {}, bool latching = false)
+        : juce::Button (text), caption (std::move (captionText))
     {
         setClickingTogglesState (latching);
     }
 
-    void setLedOverride (bool shouldBeLit)
-    {
-        if (ledOverride != shouldBeLit) { ledOverride = shouldBeLit; repaint(); }
-    }
+    void setLit (bool l)              { if (l != litOverride) { litOverride = l; repaint(); } }
+    void setCaption (juce::String c)  { if (c != caption) { caption = std::move (c); repaint(); } }
+    void setTextSize (float s)        { textSize = s; repaint(); }
+    void setTextColour (juce::Colour c) { textColour = c; repaint(); }
 
     void paintButton (juce::Graphics& g, bool over, bool down) override
     {
         using namespace juce;
         auto b = getLocalBounds().toFloat();
-        auto ledArea = b.removeFromTop (16.0f);
-        auto label = b.removeFromBottom (14.0f);
+        Rectangle<float> capArea;
+        if (caption.isNotEmpty())
+            capArea = b.removeFromBottom (14.0f);
 
-        const bool lit = getToggleState() || down || ledOverride;
-        auto lc = ledArea.getCentre();
+        auto body = b.reduced (1.0f, 1.0f).withTrimmedBottom (2.0f);
+        g.setColour (Colours::black.withAlpha (0.28f));
+        g.fillRoundedRectangle (body.translated (0.0f, 2.0f), 4.0f);
+
+        const auto top = down ? Colour (0xff2c2c2c) : (over ? Colour (0xff505050) : Colour (0xff474747));
+        g.setGradientFill (ColourGradient (top, body.getX(), body.getY(),
+                                           Colour (0xff222222), body.getX(), body.getBottom(), false));
+        g.fillRoundedRectangle (body, 4.0f);
+        g.setColour (Colours::black.withAlpha (0.65f));
+        g.drawRoundedRectangle (body.reduced (0.5f), 4.0f, 1.0f);
+        g.setColour (Colours::white.withAlpha (0.08f));
+        g.drawLine (body.getX() + 4.0f, body.getY() + 1.5f, body.getRight() - 4.0f, body.getY() + 1.5f, 1.0f);
+
+        const bool lit = getToggleState() || down || litOverride;
+        auto bar = Rectangle<float> (body.getX() + body.getWidth() * 0.14f, body.getBottom() - 7.0f,
+                                     body.getWidth() * 0.72f, 3.0f);
         if (lit)
         {
-            g.setGradientFill (ColourGradient (ledColour.withAlpha (0.55f), lc.x, lc.y,
-                                               ledColour.withAlpha (0.0f), lc.x + 11.0f, lc.y, true));
-            g.fillEllipse (lc.x - 11.0f, lc.y - 11.0f, 22.0f, 22.0f);
+            g.setColour (colours::orange.withAlpha (0.35f));
+            g.fillRoundedRectangle (bar.expanded (2.0f, 1.5f), 2.5f);
         }
-        g.setColour (lit ? ledColour : ledColour.darker (2.2f));
-        g.fillEllipse (lc.x - 4.5f, lc.y - 4.5f, 9.0f, 9.0f);
-        g.setColour (Colours::white.withAlpha (lit ? 0.7f : 0.15f));
-        g.fillEllipse (lc.x - 2.5f, lc.y - 3.0f, 3.0f, 2.5f);
+        g.setColour (lit ? colours::orange.brighter (0.15f) : colours::orange.withAlpha (0.38f));
+        g.fillRoundedRectangle (bar, 1.5f);
 
-        auto body = b.reduced (jmax (2.0f, (b.getWidth() - 40.0f) * 0.5f), 3.0f);
-        g.setGradientFill (ColourGradient (Colour (0xffd8d8d8), body.getX(), body.getY(),
-                                           Colour (0xff5a5a5a), body.getRight(), body.getBottom(), false));
-        g.fillRoundedRectangle (body, 4.0f);
+        g.setColour (textColour);
+        g.setFont (uiFont (textSize));
+        g.drawFittedText (getButtonText(), body.withTrimmedBottom (8.0f).toNearestInt(), Justification::centred, 1, 0.8f);
 
-        auto cap = body.reduced (4.0f).translated (0.0f, down ? 1.0f : 0.0f);
-        g.setGradientFill (ColourGradient (Colour (over ? 0xff3c3c3c : 0xff303030), cap.getX(), cap.getY(),
-                                           Colour (0xff080808), cap.getX(), cap.getBottom(), false));
-        g.fillRoundedRectangle (cap, 3.0f);
-        g.setColour (Colours::black);
-        g.drawRoundedRectangle (cap, 3.0f, 1.0f);
-
-        g.setColour (colours::legend);
-        g.setFont (panelFont (11.0f));
-        g.drawText (getButtonText(), label, Justification::centred);
+        if (caption.isNotEmpty())
+        {
+            g.setColour (colours::orange);
+            g.setFont (uiFont (9.5f));
+            g.drawText (caption, capArea, Justification::centred);
+        }
     }
 
 private:
-    juce::Colour ledColour;
-    bool ledOverride = false;
+    juce::String caption;
+    bool litOverride = false;
+    float textSize = 10.5f;
+    juce::Colour textColour { 0xfff2efe8 };
 };
 
 //==============================================================================
-// Three-position chrome bat-handle toggle: up = ON, centre = REST, down = SKIP.
-class StepSwitchComponent : public juce::Component
+// Black LCD with one or more lines of orange monospace text.
+class Lcd : public juce::Component
 {
 public:
-    explicit StepSwitchComponent (juce::RangedAudioParameter& param)
-        : attachment (param, [this] (float v) { value = juce::roundToInt (v); repaint(); }, nullptr)
+    explicit Lcd (std::function<juce::StringArray()> fn, float size = 15.0f, bool rule = false)
+        : textFn (std::move (fn)), fontSize (size), drawRule (rule) {}
+
+    std::function<void()> onClick;
+
+    void refresh()
     {
-        attachment.sendInitialUpdate();
-        setRepaintsOnMouseActivity (true);
+        auto t = textFn ? textFn() : juce::StringArray();
+        if (t != lines) { lines = t; repaint(); }
+    }
+
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (onClick && e.mouseWasClicked()) onClick();
     }
 
     void paint (juce::Graphics& g) override
     {
         using namespace juce;
         auto b = getLocalBounds().toFloat();
-        const auto c = b.getCentre();
-        const float r = jmin (b.getWidth(), b.getHeight() / 3.0f) * 0.42f;
+        g.setColour (Colours::white.withAlpha (0.45f));
+        g.drawRoundedRectangle (b.translated (0.0f, 1.0f).reduced (0.5f), 5.0f, 1.0f);
+        g.setColour (colours::lcdBg);
+        g.fillRoundedRectangle (b.reduced (0.5f), 5.0f);
+        g.setColour (Colour (0xff2a2a2a));
+        g.drawRoundedRectangle (b.reduced (1.0f), 5.0f, 1.0f);
 
-        // hex nut
-        Path nut;
-        nut.addPolygon (c, 6, r * 1.05f, MathConstants<float>::pi / 6.0f);
-        g.setGradientFill (ColourGradient (Colour (0xffe0e0e0), c.x - r, c.y - r,
-                                           Colour (0xff5e5e5e), c.x + r, c.y + r, false));
-        g.fillPath (nut);
-        g.setColour (Colours::black.withAlpha (0.6f));
-        g.strokePath (nut, PathStrokeType (1.0f));
-        g.setColour (Colour (0xff202020));
-        g.fillEllipse (c.x - r * 0.45f, c.y - r * 0.45f, r * 0.9f, r * 0.9f);
-
-        // bat handle
-        const float len = b.getHeight() * 0.36f;
-        auto drawBat = [&] (float dir)
+        auto inner = getLocalBounds().reduced (8, 3);
+        const int n = jmax (1, lines.size());
+        const int lh = inner.getHeight() / n;
+        g.setFont (lcdFont (fontSize));
+        for (int i = 0; i < lines.size(); ++i)
         {
-            const Point<float> tip (c.x, c.y + dir * len);
-            Path bat;
-            bat.startNewSubPath (c.x - r * 0.28f, c.y);
-            bat.lineTo (tip.x - r * 0.42f, tip.y);
-            bat.lineTo (tip.x + r * 0.42f, tip.y);
-            bat.lineTo (c.x + r * 0.28f, c.y);
-            bat.closeSubPath();
-            g.setColour (Colours::black.withAlpha (0.45f));
-            g.fillPath (bat, AffineTransform::translation (2.0f, 2.0f));
-            g.setGradientFill (ColourGradient (Colour (0xfff5f5f5), c.x - r * 0.4f, c.y,
-                                               Colour (0xff7a7a7a), c.x + r * 0.4f, c.y, false));
-            g.fillPath (bat);
-            g.fillEllipse (tip.x - r * 0.46f, tip.y - r * 0.46f, r * 0.92f, r * 0.92f);
-            g.setColour (Colours::black.withAlpha (0.5f));
-            g.drawEllipse (tip.x - r * 0.46f, tip.y - r * 0.46f, r * 0.92f, r * 0.92f, 0.8f);
-        };
-
-        if (value == SwOn)        drawBat (-1.0f);
-        else if (value == SwSkip) drawBat (1.0f);
-        else
-        {
-            // centre position: handle points at the viewer
-            g.setGradientFill (ColourGradient (Colour (0xfff5f5f5), c.x - r * 0.5f, c.y - r * 0.5f,
-                                               Colour (0xff6a6a6a), c.x + r * 0.5f, c.y + r * 0.5f, false));
-            g.fillEllipse (c.x - r * 0.55f, c.y - r * 0.55f, r * 1.1f, r * 1.1f);
-            g.setColour (Colours::black.withAlpha (0.5f));
-            g.drawEllipse (c.x - r * 0.55f, c.y - r * 0.55f, r * 1.1f, r * 1.1f, 0.8f);
+            auto r = inner.removeFromTop (lh);
+            g.setColour (colours::lcdText);
+            g.drawFittedText (lines[i], r, Justification::centred, 1, 0.6f);
+            if (drawRule && i < lines.size() - 1)
+            {
+                g.setColour (colours::lcdText.withAlpha (0.6f));
+                g.fillRect ((float) inner.getX() + 6.0f, (float) r.getBottom(), (float) inner.getWidth() - 12.0f, 1.0f);
+            }
         }
     }
+
+private:
+    std::function<juce::StringArray()> textFn;
+    juce::StringArray lines;
+    float fontSize;
+    bool drawRule;
+};
+
+//==============================================================================
+// A strip of 12 LCD cells, one per step, with the current step highlighted.
+class LcdStrip : public juce::Component
+{
+public:
+    LcdStrip (std::function<juce::String (int)> fn, std::function<bool()> activeFn)
+        : textFn (std::move (fn)), isActive (std::move (activeFn))
+    {
+        setInterceptsMouseClicks (false, false);
+    }
+
+    void refresh (int highlightIndex)
+    {
+        bool changed = highlightIndex != highlight;
+        highlight = highlightIndex;
+        const bool act = isActive ? isActive() : true;
+        changed |= act != active;
+        active = act;
+        for (int i = 0; i < kNumSteps; ++i)
+        {
+            auto t = textFn (i);
+            if (t != cells[(size_t) i]) { cells[(size_t) i] = t; changed = true; }
+        }
+        if (changed) repaint();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        using namespace juce;
+        auto b = getLocalBounds().toFloat();
+        g.setColour (Colours::white.withAlpha (0.45f));
+        g.drawRoundedRectangle (b.translated (0.0f, 1.0f).reduced (0.5f), 5.0f, 1.0f);
+        g.setColour (colours::lcdBg);
+        g.fillRoundedRectangle (b.reduced (0.5f), 5.0f);
+
+        const float cw = b.getWidth() / (float) kNumSteps;
+        g.setFont (lcdFont (13.5f));
+        for (int i = 0; i < kNumSteps; ++i)
+        {
+            auto cell = Rectangle<float> (b.getX() + cw * (float) i, b.getY(), cw, b.getHeight());
+            if (i > 0)
+            {
+                g.setColour (Colour (0xff262626));
+                g.fillRect (cell.getX(), cell.getY() + 4.0f, 1.0f, cell.getHeight() - 8.0f);
+            }
+            const bool hl = i == highlight && active;
+            if (hl)
+            {
+                g.setColour (colours::lcdText.withAlpha (0.14f));
+                g.fillRoundedRectangle (cell.reduced (2.0f, 3.0f), 3.0f);
+                g.setColour (colours::lcdText);
+                g.fillRect (cell.getX() + 8.0f, cell.getBottom() - 4.0f, cell.getWidth() - 16.0f, 1.5f);
+            }
+            g.setColour (! active ? colours::lcdText.withAlpha (0.25f)
+                                  : (hl ? colours::lcdText.brighter (0.3f) : colours::lcdText.withAlpha (0.8f)));
+            g.drawFittedText (cells[(size_t) i], cell.reduced (2.0f, 0.0f).toNearestInt(), Justification::centred, 1, 0.6f);
+        }
+    }
+
+private:
+    std::function<juce::String (int)> textFn;
+    std::function<bool()> isActive;
+    std::array<juce::String, kNumSteps> cells;
+    int highlight = -1;
+    bool active = true;
+};
+
+//==============================================================================
+// Coloured square pad with a label underneath.
+class Pad : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    Pad (juce::String text, juce::Colour c) : label (std::move (text)), colour (c) {}
+
+    std::function<void()> onClick;
+    std::function<void()> onRightClick;
+
+    void setColour (juce::Colour c)       { if (c != colour) { colour = c; repaint(); } }
+    void setLabel (juce::String t)        { if (t != label) { label = std::move (t); repaint(); } }
+    void setSelected (bool s)             { if (s != selected) { selected = s; repaint(); } }
+    void setLit (bool l)                  { if (l != lit) { lit = l; repaint(); } }
+    void setDimmed (bool d)               { if (d != dimmed) { dimmed = d; repaint(); } }
 
     void mouseDown (const juce::MouseEvent& e) override
     {
-        const float third = (float) getHeight() / 3.0f;
-        const int newValue = e.position.y < third ? SwOn : (e.position.y > 2.0f * third ? SwSkip : SwRest);
-        attachment.setValueAsCompleteGesture ((float) (newValue == value && newValue != SwRest ? SwRest : newValue));
+        pressed = true; repaint();
+        if (e.mods.isPopupMenu()) { if (onRightClick) onRightClick(); }
+        else if (onClick) onClick();
     }
-
-    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
-    {
-        const int dir = w.deltaY > 0 ? -1 : 1;
-        attachment.setValueAsCompleteGesture ((float) juce::jlimit (0, 2, value + dir));
-    }
-
-private:
-    juce::ParameterAttachment attachment;
-    int value = 0;
-};
-
-//==============================================================================
-class Led : public juce::Component
-{
-public:
-    explicit Led (juce::Colour c = colours::ledRed) : colour (c) { setInterceptsMouseClicks (false, false); }
-
-    void setLevel (float newLevel)
-    {
-        newLevel = juce::jlimit (0.0f, 1.0f, newLevel);
-        if (std::abs (newLevel - level) > 0.01f) { level = newLevel; repaint(); }
-    }
+    void mouseUp (const juce::MouseEvent&) override { pressed = false; repaint(); }
 
     void paint (juce::Graphics& g) override
     {
         using namespace juce;
         auto b = getLocalBounds().toFloat();
-        const auto c = b.getCentre();
-        const float r = jmin (b.getWidth(), b.getHeight()) * 0.5f;
-        const float core = r * 0.42f;
-        if (level > 0.0f)
+        auto text = b.removeFromBottom (15.0f);
+        auto body = b.reduced (2.0f);
+
+        g.setColour (Colours::black.withAlpha (0.18f));
+        g.fillRoundedRectangle (body.translated (0.0f, 2.5f), 5.0f);
+        g.setColour (Colour (0xfff4f1ea));
+        g.fillRoundedRectangle (body, 5.0f);
+
+        auto face = body.reduced (3.0f).translated (0.0f, pressed ? 1.0f : 0.0f);
+        Colour c = dimmed ? colour.withSaturation (0.12f).withMultipliedBrightness (0.85f) : colour;
+        if (lit) c = c.brighter (0.35f);
+        g.setGradientFill (ColourGradient (c.brighter (0.12f), face.getX(), face.getY(),
+                                           c.darker (0.12f), face.getX(), face.getBottom(), false));
+        g.fillRoundedRectangle (face, 3.5f);
+        g.setColour (Colours::black.withAlpha (0.25f));
+        g.drawRoundedRectangle (face, 3.5f, 1.0f);
+        if (lit)
         {
-            g.setGradientFill (ColourGradient (colour.withAlpha (0.6f * level), c.x, c.y,
-                                               colour.withAlpha (0.0f), c.x + r, c.y, true));
-            g.fillEllipse (b);
-        }
-        g.setColour (Colours::black);
-        g.fillEllipse (c.x - core - 1.5f, c.y - core - 1.5f, (core + 1.5f) * 2.0f, (core + 1.5f) * 2.0f);
-        g.setColour (colour.darker (2.2f).interpolatedWith (colour, level));
-        g.fillEllipse (c.x - core, c.y - core, core * 2.0f, core * 2.0f);
-        g.setColour (Colours::white.withAlpha (0.15f + 0.5f * level));
-        g.fillEllipse (c.x - core * 0.5f, c.y - core * 0.65f, core * 0.6f, core * 0.45f);
-    }
-
-private:
-    juce::Colour colour;
-    float level = 0.0f;
-};
-
-//==============================================================================
-// 1/4" jack socket with a chrome hex nut and an activity LED.
-class Jack : public juce::Component
-{
-public:
-    Jack (juce::String text, bool output) : label (std::move (text)), isOutput (output)
-    {
-        addAndMakeVisible (led);
-        setInterceptsMouseClicks (false, true);
-    }
-
-    void setActivity (float v) { led.setLevel (v); }
-
-    void resized() override
-    {
-        led.setBounds (getWidth() - 16, 2, 14, 14);
-    }
-
-    void paint (juce::Graphics& g) override
-    {
-        using namespace juce;
-        auto b = getLocalBounds().toFloat();
-        auto text = b.removeFromBottom (14.0f);
-        const auto c = b.getCentre();
-        const float r = jmin (b.getWidth(), b.getHeight()) * 0.34f;
-
-        if (isOutput)
-        {
-            // Moog-style printed box around outputs
-            g.setColour (colours::legend.withAlpha (0.8f));
-            g.drawRoundedRectangle (Rectangle<float> (c.x - r * 1.3f, c.y - r * 1.3f, r * 2.6f, r * 2.6f), 2.0f, 1.0f);
+            g.setColour (Colours::white.withAlpha (0.35f));
+            g.drawRoundedRectangle (face.reduced (2.0f), 2.5f, 1.5f);
         }
 
-        Path nut;
-        nut.addPolygon (c, 6, r, 0.0f);
-        g.setGradientFill (ColourGradient (Colour (0xfff0f0f0), c.x - r, c.y - r,
-                                           Colour (0xff595959), c.x + r, c.y + r, false));
-        g.fillPath (nut);
-        g.setColour (Colours::black.withAlpha (0.55f));
-        g.strokePath (nut, PathStrokeType (1.0f));
-
-        const float r2 = r * 0.68f;
-        g.setGradientFill (ColourGradient (Colour (0xff9a9a9a), c.x, c.y - r2,
-                                           Colour (0xff2a2a2a), c.x, c.y + r2, false));
-        g.fillEllipse (c.x - r2, c.y - r2, r2 * 2.0f, r2 * 2.0f);
-        const float hole = r * 0.42f;
-        g.setColour (Colours::black);
-        g.fillEllipse (c.x - hole, c.y - hole, hole * 2.0f, hole * 2.0f);
-
-        g.setColour (colours::legend);
-        g.setFont (panelFont (10.5f));
+        g.setFont (uiFont (9.5f));
+        if (selected)
+        {
+            const float tw = (float) GlyphArrangement::getStringWidthInt (g.getCurrentFont(), label) + 12.0f;
+            auto tag = Rectangle<float> (text.getCentreX() - tw * 0.5f, text.getY() + 1.0f, tw, 13.0f);
+            g.setColour (colours::orange);
+            g.fillRoundedRectangle (tag, 2.0f);
+            g.setColour (Colours::white);
+        }
+        else
+        {
+            g.setColour (colours::text);
+        }
         g.drawText (label, text, Justification::centred);
     }
 
 private:
     juce::String label;
-    bool isOutput;
-    Led led { colours::ledRed };
+    juce::Colour colour;
+    bool selected = false, lit = false, dimmed = false, pressed = false;
 };
 
 //==============================================================================
-// Small recessed amber readout.
-class Readout : public juce::Component
+// Step pad bound to a step's ON / REST / SKIP parameter.
+class StepPad : public Pad
 {
 public:
-    explicit Readout (std::function<juce::String()> fn, float size = 12.5f)
-        : textFn (std::move (fn)), fontSize (size)
+    explicit StepPad (juce::RangedAudioParameter& param)
+        : Pad ("ON", colours::padBlue),
+          attachment (param, [this] (float v) { setValue (juce::roundToInt (v)); }, nullptr)
     {
-        setInterceptsMouseClicks (false, false);
+        onClick      = [this] { attachment.setValueAsCompleteGesture ((float) ((value + 1) % 3)); };
+        onRightClick = [this] { attachment.setValueAsCompleteGesture ((float) (value == SwSkip ? SwOn : SwSkip)); };
+        attachment.sendInitialUpdate();
+        setTooltip ("Click: ON > REST > SKIP.  Right-click: SKIP");
     }
 
-    void refresh()
+private:
+    void setValue (int v)
     {
-        auto t = textFn ? textFn() : juce::String();
-        if (t != text) { text = t; repaint(); }
+        value = v;
+        setLabel (stepSwitchNames()[v]);
+        setColour (v == SwOn ? colours::padBlue : (v == SwRest ? colours::padRed : colours::padOlive));
+        setDimmed (v == SwSkip);
     }
 
+    static const juce::StringArray& stepSwitchNames()
+    {
+        static const juce::StringArray n { "ON", "REST", "SKIP" };
+        return n;
+    }
+
+    juce::ParameterAttachment attachment;
+    int value = 0;
+};
+
+//==============================================================================
+// Patchable jack. The panel handles the drag gesture so cables can cross components.
+class PatchJack : public juce::Component
+{
+public:
+    PatchJack (juce::String text, int jackIndex) : label (std::move (text)), index (jackIndex)
+    {
+        setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+    }
+
+    std::function<void (PatchJack&, const juce::MouseEvent&)> onDragStart, onDragMove, onDragEnd, onDoubleClick;
+
+    int getIndex() const noexcept { return index; }
+    juce::Point<float> socketCentre() const { return { (float) getWidth() * 0.5f, socketY() }; }
+
+    void setActivity (float v)
+    {
+        v = juce::jlimit (0.0f, 1.0f, v);
+        if (std::abs (v - activity) > 0.02f) { activity = v; repaint(); }
+    }
     void setHighlighted (bool h) { if (h != highlighted) { highlighted = h; repaint(); } }
+
+    void mouseDown (const juce::MouseEvent& e) override        { if (onDragStart) onDragStart (*this, e); }
+    void mouseDrag (const juce::MouseEvent& e) override        { if (onDragMove) onDragMove (*this, e); }
+    void mouseUp (const juce::MouseEvent& e) override          { if (onDragEnd) onDragEnd (*this, e); }
+    void mouseDoubleClick (const juce::MouseEvent& e) override { if (onDoubleClick) onDoubleClick (*this, e); }
 
     void paint (juce::Graphics& g) override
     {
         using namespace juce;
-        auto b = getLocalBounds().toFloat();
+        const Point<float> c (socketCentre());
+        const float r = jmin ((float) getWidth() * 0.5f, socketY()) * 0.78f;
+
+        if (highlighted)
+        {
+            g.setColour (colours::orange.withAlpha (0.35f));
+            g.fillEllipse (c.x - r * 1.35f, c.y - r * 1.35f, r * 2.7f, r * 2.7f);
+        }
+
+        Path nut;
+        nut.addPolygon (c, 6, r, 0.0f);
+        g.setColour (Colours::black.withAlpha (0.25f));
+        g.fillPath (nut, AffineTransform::translation (0.0f, 2.0f));
+        g.setGradientFill (ColourGradient (Colour (0xfff4f4f4), c.x - r, c.y - r,
+                                           Colour (0xff8a8a8a), c.x + r, c.y + r, false));
+        g.fillPath (nut);
+        g.setColour (Colours::black.withAlpha (0.35f));
+        g.strokePath (nut, PathStrokeType (1.0f));
+
+        const float r2 = r * 0.66f;
+        g.setGradientFill (ColourGradient (Colour (0xffb5b5b5), c.x, c.y - r2, Colour (0xff3a3a3a), c.x, c.y + r2, false));
+        g.fillEllipse (c.x - r2, c.y - r2, r2 * 2.0f, r2 * 2.0f);
+        const float hole = r * 0.40f;
         g.setColour (Colour (0xff050505));
-        g.fillRoundedRectangle (b, 2.5f);
-        g.setColour (Colour (0xff2c2c2c));
-        g.drawRoundedRectangle (b.reduced (0.5f), 2.5f, 1.0f);
-        g.setColour (highlighted ? colours::amber : colours::amber.withAlpha (0.75f));
-        g.setFont (panelFont (fontSize));
-        g.drawFittedText (text, getLocalBounds().reduced (2, 0), Justification::centred, 1, 0.7f);
+        g.fillEllipse (c.x - hole, c.y - hole, hole * 2.0f, hole * 2.0f);
+
+        // activity LED
+        const Point<float> lc (c.x + r * 1.05f, c.y - r * 1.0f);
+        if (activity > 0.0f)
+        {
+            g.setColour (colours::orange.withAlpha (0.45f * activity));
+            g.fillEllipse (lc.x - 5.5f, lc.y - 5.5f, 11.0f, 11.0f);
+        }
+        g.setColour (colours::orangeDim.darker (0.6f).interpolatedWith (colours::orange.brighter (0.3f), activity));
+        g.fillEllipse (lc.x - 2.8f, lc.y - 2.8f, 5.6f, 5.6f);
+
+        g.setColour (colours::text);
+        g.setFont (uiFont (9.5f));
+        g.drawText (label, Rectangle<float> (0.0f, (float) getHeight() - 13.0f, (float) getWidth(), 13.0f), Justification::centred);
     }
 
 private:
-    std::function<juce::String()> textFn;
-    juce::String text;
-    float fontSize;
+    float socketY() const { return ((float) getHeight() - 14.0f) * 0.5f; }
+
+    juce::String label;
+    int index;
+    float activity = 0.0f;
     bool highlighted = false;
+};
+
+//==============================================================================
+// Draws patch cables above the panel. Does not take mouse input.
+class CableOverlay : public juce::Component
+{
+public:
+    CableOverlay() { setInterceptsMouseClicks (false, false); }
+
+    struct Cable { juce::Point<float> a, b; juce::Colour colour; };
+
+    void setCables (std::vector<Cable> c) { cables = std::move (c); repaint(); }
+
+    void paint (juce::Graphics& g) override
+    {
+        for (auto& c : cables)
+            drawCable (g, c);
+    }
+
+    static void drawCable (juce::Graphics& g, const Cable& c)
+    {
+        using namespace juce;
+        const float dist = c.a.getDistanceFrom (c.b);
+        const float sag = juce::jmin (70.0f, 18.0f + dist * 0.1f);
+        Path p;
+        p.startNewSubPath (c.a);
+        p.cubicTo (c.a.translated (0.0f, sag), c.b.translated (0.0f, sag), c.b);
+
+        g.setColour (Colours::black.withAlpha (0.22f));
+        g.strokePath (p, PathStrokeType (7.0f, PathStrokeType::curved, PathStrokeType::rounded), AffineTransform::translation (0.0f, 4.0f));
+        g.setColour (c.colour.darker (0.45f));
+        g.strokePath (p, PathStrokeType (7.0f, PathStrokeType::curved, PathStrokeType::rounded));
+        g.setColour (c.colour);
+        g.strokePath (p, PathStrokeType (4.6f, PathStrokeType::curved, PathStrokeType::rounded));
+        g.setColour (Colours::white.withAlpha (0.25f));
+        g.strokePath (p, PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded), AffineTransform::translation (-1.0f, -1.2f));
+
+        for (auto pt : { c.a, c.b })
+        {
+            g.setColour (Colours::black.withAlpha (0.3f));
+            g.fillEllipse (pt.x - 8.0f, pt.y - 6.0f, 16.0f, 16.0f);
+            g.setGradientFill (ColourGradient (Colour (0xffeeeeee), pt.x - 7.0f, pt.y - 7.0f,
+                                               Colour (0xff6a6a6a), pt.x + 7.0f, pt.y + 7.0f, false));
+            g.fillEllipse (pt.x - 7.5f, pt.y - 7.5f, 15.0f, 15.0f);
+            g.setColour (c.colour.darker (0.2f));
+            g.fillEllipse (pt.x - 4.5f, pt.y - 4.5f, 9.0f, 9.0f);
+        }
+    }
+
+private:
+    std::vector<Cable> cables;
 };
 
 } // namespace sq10

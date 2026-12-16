@@ -182,6 +182,30 @@ int main()
         check (ev.size() == 2 && ev[0].on && ev[0].a == 49 && ev[1].off && ev[1].a == 48, "legato: note-on before note-off");
     }
 
+    // ---- patch cable: step 5 TRIG OUT -> RESET IN
+    {
+        Engine e; auto st = chromaticRamp(); st.resetStep = 5;
+        auto n = playedNotes (e, st, 7);
+        const std::vector<int> expect { 48, 49, 50, 51, 52, 48, 49 };
+        check (n == expect, "reset patch on step 5 loops 1-5");
+    }
+    {
+        Engine e; auto st = chromaticRamp(); st.resetStep = 3; st.sw[2] = SwRest;
+        auto n = playedNotes (e, st, 5);   // 1, 2, 3(rest, still resets), 1, 2
+        const std::vector<int> expect { 48, 49, 48, 49 };
+        check (n == expect, "reset fires from a REST step");
+    }
+    {
+        Engine e; auto st = chromaticRamp(); st.resetStep = 4; st.direction = DirReverse;
+        auto n = playedNotes (e, st, 10);  // 12..4 then back to 12
+        check (n.size() == 10 && n[8] == 51 && n[9] == 59, "reset in reverse returns to step 12");
+    }
+    {
+        Engine e; auto st = chromaticRamp(); st.resetStep = 3; st.mode = 1;
+        auto n = playedNotes (e, st, 6);
+        check (n.size() == 3 && e.isFinished(), "reset patch ends ONCE mode");
+    }
+
     if (failures == 0)
         std::printf ("All sq10 engine tests passed.\n");
     return failures == 0 ? 0 : 1;
